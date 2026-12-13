@@ -31,6 +31,10 @@
  *
  * `initLogger` reconfigures the singleton IN PLACE, so a logger obtained with `getLogger()` at import
  * time (before init) writes to the configured sinks after init.
+ *
+ * With `SENTRY_DSN` set, `error()` also reports to a Sentry-compatible server (GlitchTip), and so do
+ * uncaught exceptions. The SDK is only loaded then. It gets the message or the `Error` itself, never the
+ * other metadata, request data or user data. The `server` tag is the logger name.
  */
 
 import * as fs from 'node:fs';
@@ -262,6 +266,80 @@ export function maskSecretValues(s: string): string {
   return out;
 }
 
+type Sentry = typeof import('@sentry/node');
+
+const FLUSH_TIMEOUT_MS = 2000;
+let reporting: Promise<Sentry | undefined> | undefined;
+let reportingServer: string | undefined;
+
+/** Masks credentials and PII that can end up inside an error message. */
+function scrub(text: string): string {
+  // The lookahead leaves what is already masked alone.
+  return maskSecretValues(sanitizeString(text)).replace(
+    /(bearer\s+|(?:token|secret|password|api[-_]?key)["']?\s*[:=]\s*["']?(?:bearer\s+)?)(?!\[|bearer\s+\[)[^\s"',}]+/gi,
+    '$1[REDACTED]',
+  );
+}
+
+async function loadSentry(dsn: string): Promise<Sentry> {
+  const sentry = await import('@sentry/node');
+  sentry.init({
+    dsn,
+    environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
+    defaultIntegrations: false,
+    // A message's stack would only point into this file, and would group unrelated messages together.
+    attachStacktrace: false,
+    integrations: [
+      sentry.eventFiltersIntegration(),
+      sentry.linkedErrorsIntegration(),
+      sentry.dedupeIntegration(),
+      sentry.contextLinesIntegration(),
+      sentry.nodeContextIntegration(),
+      sentry.onUncaughtExceptionIntegration(),
+    ],
+    dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false },
+    beforeSend(event) {
+      if (event.message) event.message = scrub(event.message);
+      for (const value of event.exception?.values ?? []) {
+        if (value.value) value.value = scrub(value.value);
+      }
+      if (reportingServer) event.tags = { ...event.tags, server: reportingServer };
+      return event;
+    },
+  });
+  return sentry;
+}
+
+/** Starts once `SENTRY_DSN` is there; an env file may set it after this module is imported. */
+function reporter(): Promise<Sentry | undefined> | undefined {
+  const dsn = process.env.SENTRY_DSN;
+  if (!reporting && dsn) reporting = loadSentry(dsn).catch(() => undefined);
+  return reporting;
+}
+
+/** Reporting never fails the caller: a broken SDK or DSN only loses the report. */
+function report(message: string, component: string, error: unknown): void {
+  void reporter()
+    ?.then((sentry) => {
+      const context = { tags: { component }, extra: { message: scrub(message) } };
+      if (error instanceof Error) sentry?.captureException(error, context);
+      else sentry?.captureMessage(message, { ...context, level: 'error' });
+    })
+    .catch(() => undefined);
+}
+
+/** Deliver queued error reports; await it before `process.exit`. A no-op without SENTRY_DSN. */
+export async function flushErrorReports(): Promise<void> {
+  try {
+    await (await reporting)?.flush(FLUSH_TIMEOUT_MS);
+  } catch {
+    // Nothing to do: the process is leaving.
+  }
+}
+
+// On import too, so a crash is reported before anything has been logged.
+reporter();
+
 /** One accepted log entry as a listener sees it: already redacted and masked like the file lines. */
 export interface LogEntry {
   level: LogLevel;
@@ -387,6 +465,8 @@ export class Logger {
     this.config = buildConfig(options);
     this.resolved = resolveSinks(this.config).sinks;
     this.sizes.clear();
+    reportingServer = sanitizeName(this.config.name) ?? reportingServer;
+    reporter();
     for (const file of [this.resolved.main, this.resolved.exceptions, this.resolved.debug]) {
       if (!file) continue;
       try {
@@ -437,9 +517,10 @@ export class Logger {
       // An EPIPE means stderr is gone: logging it back to stderr is exactly the runaway loop.
       if (isBrokenPipe(err)) stderrBroken = true;
       const stack = err instanceof Error && err.stack ? { stack: err.stack } : undefined;
-      this.write(LogLevel.ERROR, `${kind}: ${describeError(err)}`, 'Process', stack);
+      this.write(LogLevel.ERROR, `${kind}: ${describeError(err)}`, 'Process', stack, err);
     } finally {
-      process.exit(1);
+      if (reporting) void flushErrorReports().finally(() => process.exit(1));
+      else process.exit(1);
     }
   }
 
@@ -513,8 +594,11 @@ export class Logger {
     }
   }
 
-  private write(level: LogLevel, message: string, context?: string, meta?: unknown): void {
+  private write(level: LogLevel, message: string, context?: string, meta?: unknown, cause?: unknown): void {
     if (level < this.config.level) return;
+    if (level === LogLevel.ERROR) {
+      report(message, context ?? 'General', cause ?? (meta as { error?: unknown } | undefined)?.error);
+    }
     const line = this.format(level, message, context, meta);
     const { main, exceptions, debug } = this.resolved;
     if (main) this.writeFile(main, line);
@@ -594,8 +678,9 @@ export class Logger {
     this.write(LogLevel.WARN, message, context, meta);
   }
 
-  error(message: string, context?: string, meta?: unknown): void {
-    this.write(LogLevel.ERROR, message, context, meta);
+  /** `cause` is reported (with its stack) but not written to the log line; so is `meta.error`, which is. */
+  error(message: string, context?: string, meta?: unknown, cause?: unknown): void {
+    this.write(LogLevel.ERROR, message, context, meta, cause);
   }
 
   setLevel(level: LogLevel): void {
@@ -644,6 +729,8 @@ export function resetLogger(): void {
   secretValues.clear();
   logListeners.clear();
   notifyingListeners = false;
+  reporting = undefined;
+  reportingServer = undefined;
 }
 
 /**

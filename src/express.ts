@@ -89,7 +89,7 @@ export type McpExpressRouter = Router & { close(): Promise<void> };
 
 function reportError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  getLogger().error(`request error: ${message}`, 'mcp-core');
+  getLogger().error(`request error: ${message}`, 'mcp-core', undefined, error);
 }
 
 function contentTypeGuard(): RequestHandler {

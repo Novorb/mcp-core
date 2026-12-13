@@ -37,7 +37,7 @@ import { bindToSurface, type RuntimeSurface } from './notifications.js';
 import { type MapError, toProtocolError } from './protocol-errors.js';
 import { runWithRequestContext } from './protocol-logging.js';
 import type { McpServer } from './server.js';
-import { notConfiguredMessage } from './tools.js';
+import { logThrownFailure, notConfiguredMessage } from './tools.js';
 import type { LoadedEnv } from './utils/envLoader.js';
 import { getLogger, type Logger, summarizeArgs } from './utils/logger.js';
 
@@ -138,6 +138,7 @@ export function registerPrompts(
         isError = false;
         return result;
       } catch (err) {
+        logThrownFailure(name, err, 'Prompt');
         throw toProtocolError(err, opts.mapError);
       } finally {
         const meta = { prompt: name, isError, durationMs: Math.round(Date.now() - started) };

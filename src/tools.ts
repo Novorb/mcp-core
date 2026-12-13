@@ -352,6 +352,26 @@ export function normalizeOutcome(outcome: unknown, hasOutputSchema = false): Cal
   return toolResult(outcome);
 }
 
+/**
+ * Log a thrown failure of a tool, resource or prompt at ERROR. A 4xx is the caller's mistake and a
+ * ProtocolError is a deliberate refusal; neither is logged here.
+ */
+export function logThrownFailure(name: string, err: unknown, kind: 'Tool' | 'Resource' | 'Prompt' = 'Tool'): void {
+  if (ProtocolError.isInstance(err)) return;
+  const status = (err as { status?: unknown } | null | undefined)?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) return;
+  const message = err instanceof Error ? err.message : String(err);
+  getLogger().error(`${kind} failed: ${name}: ${message}`, `${kind}s`, { name }, err);
+}
+
+/** Log a `{ success: false }` envelope at ERROR: most handlers return one for an error they caught. */
+export function logFailedEnvelope(name: string, outcome: unknown): void {
+  if (isCallToolResult(outcome) || !isLegacyEnvelope(outcome) || outcome.success) return;
+  const reason = outcome.error ?? outcome.message;
+  const text = typeof reason === 'string' ? `: ${reason.slice(0, MAX_ERROR_MESSAGE)}` : '';
+  getLogger().error(`Tool failed: ${name}${text}`, 'Tools', { tool: name });
+}
+
 /** The uniform degraded-mode message. */
 export function notConfiguredMessage(serverName: string, missing: readonly string[]): string {
   return `${serverName} is not configured: set ${missing.join(', ')}`;
@@ -493,6 +513,7 @@ export function registerTools(
         } else {
           const callArgs = handlerArgs(args, decoded, limits.maxResultItems);
           const outcome = await tool.handler(callArgs as never, contextFor(server, name, callArgs, sdk, credentials));
+          logFailedEnvelope(name, outcome);
           result = normalizeOutcome(outcome, tool.outputSchema !== undefined);
           if (!isInputRequiredResult(result)) result = maskErrorResult(result);
         }
@@ -517,6 +538,7 @@ export function registerTools(
         } else if (issues) {
           result = toolError(formatIssues(issues));
         } else {
+          if (!sdk?.mcpReq.signal.aborted) logThrownFailure(name, err);
           let mapped: MappedToolError;
           try {
             mapped = mapError(err);

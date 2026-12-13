@@ -17,7 +17,7 @@ env.describe();                              // names, set/unset, source; never 
   WARN listing their names (never values).
 - `CORE_ENV_SCHEMA` (merged automatically): `MCP_TRANSPORT`, `PORT`, `MCP_HTTP_HOST`, `MCP_API_KEY`
   (secret), `MCP_AUTH_DISABLED`, `MCP_MAX_BODY_BYTES`, `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS`,
-  `MCP_ENV_FILE`, the `LOG_*` switches, `LOG_PROTOCOL`, `DATA_PATH`, `DATA_STORAGE`, `MCP_LIST_PAGE_SIZE`,
+  `MCP_ENV_FILE`, the `LOG_*` switches, `LOG_PROTOCOL`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `DATA_PATH`, `DATA_STORAGE`, `MCP_LIST_PAGE_SIZE`,
   `MCP_MAX_RESULT_ITEMS`, `MCP_MAX_RESULT_BYTES`, `MCP_MAX_TOOL_INPUT_ELEMENTS`, `MCP_REQUEST_STATE_KEY`
   (secret), `MCP_REQUEST_STATE_PREVIOUS_KEY` (secret, multi), `MCP_REQUEST_STATE_TTL_SECONDS`,
   `MCP_CREDENTIAL_CHECKS` (default true), `MCP_CREDENTIAL_CHECK_TIMEOUT_MS` (default 5000),

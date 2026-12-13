@@ -43,7 +43,7 @@ import {
   type TransportOptions,
 } from './transport.js';
 import { type EnvSchema, type LoadedEnv, loadEnv } from './utils/envLoader.js';
-import { getLogger, initLogger, type Logger, type LoggerOptions } from './utils/logger.js';
+import { flushErrorReports, getLogger, initLogger, type Logger, type LoggerOptions } from './utils/logger.js';
 
 export interface PackageInfo {
   name: string;
@@ -187,6 +187,16 @@ export function transportFromEnv(
 
 /** Bootstrap an MCP server: logger, env, shared state, transport, started line, signals. */
 export async function runMcpServer<S = undefined>(opts: RunMcpServerOptions<S>): Promise<RunningServer<S>> {
+  try {
+    return await bootstrap(opts);
+  } catch (err) {
+    getLogger().error(`startup failed: ${err instanceof Error ? err.message : String(err)}`, 'Server', undefined, err);
+    await flushErrorReports();
+    throw err;
+  }
+}
+
+async function bootstrap<S>(opts: RunMcpServerOptions<S>): Promise<RunningServer<S>> {
   const rootDir = path.resolve(opts.rootDir);
   const pkg = opts.name !== undefined && opts.version !== undefined ? undefined : readPackageInfo(rootDir);
   const info: PackageInfo = {
@@ -263,8 +273,9 @@ export async function runMcpServer<S = undefined>(opts: RunMcpServerOptions<S>):
     close()
       .catch((e: unknown) => {
         code = 1;
-        getLogger().error(`shutdown failed: ${e instanceof Error ? e.message : String(e)}`, 'Server');
+        getLogger().error(`shutdown failed: ${e instanceof Error ? e.message : String(e)}`, 'Server', undefined, e);
       })
+      .then(flushErrorReports)
       .finally(() => process.exit(code));
   };
   const onSignal = (signal: NodeJS.Signals): void => shutdownAndExit(signal);
@@ -275,7 +286,7 @@ export async function runMcpServer<S = undefined>(opts: RunMcpServerOptions<S>):
     if (opts.handleSignals === false) {
       getLogger().info(`${info.name} stopping (transport closed)`, 'Server');
       close().catch((e: unknown) =>
-        getLogger().error(`shutdown failed: ${e instanceof Error ? e.message : String(e)}`, 'Server'),
+        getLogger().error(`shutdown failed: ${e instanceof Error ? e.message : String(e)}`, 'Server', undefined, e),
       );
       return;
     }

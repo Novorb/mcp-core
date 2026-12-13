@@ -66,6 +66,8 @@ import {
   type AnyToolDefinition,
   defaultMapError,
   defineTool,
+  logFailedEnvelope,
+  logThrownFailure,
   type MappedToolError,
   maskClientText,
   normalizeOutcome,
@@ -420,11 +422,16 @@ export function registerTaskTools(
         if (era === 'legacy') notifyStatus(server, store, task.taskId);
         // Detached: a failing store write while settling the task is logged, never an unhandled rejection.
         execute(name, handle, run, args, era === 'modern', ctx, mapError, maxBytes).catch((err: unknown) => {
-          getLogger().error(`Task settle failed: ${name}`, 'Tasks', {
-            tool: name,
-            taskId: task.taskId,
-            error: err instanceof Error ? err.message : String(err),
-          });
+          getLogger().error(
+            `Task settle failed: ${name}`,
+            'Tasks',
+            {
+              tool: name,
+              taskId: task.taskId,
+              error: err instanceof Error ? err.message : String(err),
+            },
+            err,
+          );
         });
 
         if (era === 'modern') return { resultType: 'task', ...task, content: [] } as unknown as CallToolResult;
@@ -495,6 +502,7 @@ async function execute(
   let outcome = 'completed';
   try {
     const raw = await run(args as never, task);
+    logFailedEnvelope(tool, raw);
     const result = normalizeOutcome(raw);
     if (isInputRequiredResult(result)) {
       outcome = 'failed';
@@ -519,6 +527,7 @@ async function execute(
     }
     // A tool failure is a completed task with an isError result (the MCP tool-error model).
     outcome = 'error';
+    logThrownFailure(tool, err);
     await handle.complete(toolError(errorText(mapError, err)));
   } finally {
     if (handle.signal.aborted) outcome = 'cancelled';

@@ -61,7 +61,7 @@ import { type MapError, toProtocolError } from './protocol-errors.js';
 import { runWithRequestContext } from './protocol-logging.js';
 import type { OversizeInfo } from './result-limits.js';
 import type { McpServer } from './server.js';
-import { notConfiguredMessage } from './tools.js';
+import { logThrownFailure, notConfiguredMessage } from './tools.js';
 import type { RequestContext } from './transport.js';
 import type { LoadedEnv } from './utils/envLoader.js';
 import { getLogger, type Logger } from './utils/logger.js';
@@ -275,6 +275,7 @@ export function registerResources(
         isError = false;
         return result;
       } catch (err) {
+        logThrownFailure(label, err, 'Resource');
         throw toProtocolError(err, opts.mapError);
       } finally {
         const meta = { resource: def.name, isError, durationMs: Math.round(Date.now() - started), bytes };

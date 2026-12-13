@@ -149,6 +149,8 @@ export const CORE_ENV_SCHEMA: EnvSchema = [
   { key: 'LOG_FILE_DEBUG', type: 'bool', description: 'debug.log sink (true)' },
   { key: 'LOG_PATH', description: 'Log directory (default <package root>/.logs)' },
   { key: 'LOG_FILE', description: 'Main log file name (default <name>.log)' },
+  { key: 'SENTRY_DSN', description: 'Report ERROR entries and crashes to this Sentry/GlitchTip DSN (unset: off)' },
+  { key: 'SENTRY_ENVIRONMENT', description: 'Environment tag of reported errors (default NODE_ENV, else development)' },
   {
     key: 'LOG_PROTOCOL',
     type: 'bool',

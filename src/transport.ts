@@ -131,7 +131,7 @@ export const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 function reportError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  getLogger().error(`request error: ${message}`, 'mcp-core');
+  getLogger().error(`request error: ${message}`, 'mcp-core', undefined, error);
 }
 
 /** Marker error so the request handler can answer 413 rather than 500. */
